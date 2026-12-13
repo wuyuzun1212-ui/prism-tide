@@ -17,11 +17,16 @@ clock, and against your own best run.
 3. Collect all **three ◆ tide-shards**. The portal stays sealed until you have
    every one of them.
 4. Reach the **glowing portal** in the far corner to finish the run.
+5. Dodge the **tide sentries** patrolling the maze — they chase when you get
+   close, and being caught drags you back to the start with a +5s penalty.
+   Pearls tucked into dead ends are worth bonus score.
 
-Your exploration chart (top right) fills in as you move, and the maze around
-you lights up where you have been. At the end of a run you get your time, your
-step count, the length of the optimal route through that maze, and a rank from
-S to D based on how close your route was to optimal.
+Your exploration chart (top right) fills in as you move, sentries are always
+charted as pink pips, and the maze around you lights up where you have been.
+At the end of a run you get your time, your step count, the length of the
+optimal route through that maze, a score, stars, and a rank from S to D based
+on how close your route was to optimal. There is also a **Daily maze** — the
+same seed for everyone, every day.
 
 ## Controls
 
