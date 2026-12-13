@@ -454,8 +454,8 @@ function onArrive(){
 }
 
 function winRun(){
-  mode = "won";
   finalTime = elapsedMs();
+  mode = "won";
   autoPath = []; queuedDir = -1;
   [523,659,784,1047].forEach((f,i)=>setTimeout(()=>tone(f,.22,"triangle",.08),i*110));
   const best = saveBest(finalTime);
