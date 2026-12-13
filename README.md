@@ -56,9 +56,9 @@ Best times per difficulty are kept in your browser's local storage.
 
 ## Screenshots
 
-| Start of a run | Exploring — chart filling in | Deep in the maze |
-| --- | --- | --- |
-| ![Start of a run](screenshots/01-start.jpg) | ![Exploring](screenshots/02-exploring.jpg) | ![Deep in the maze](screenshots/03-exploring-late.jpg) |
+| Start of a run | Exploring — chart filling in | Portal open | Run complete |
+| --- | --- | --- | --- |
+| ![Start of a run](screenshots/01-start.jpg) | ![Exploring](screenshots/02-exploring.jpg) | ![Portal open](screenshots/03-portal-open.jpg) | ![Run complete](screenshots/04-win.jpg) |
 
 ## License
 
