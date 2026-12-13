@@ -673,6 +673,16 @@ function tone(freq,dur,type,gain){
   }catch(e){/* audio is optional */}
 }
 
+// soft ambient pad, generated like every other sound here
+let padTimer = 0;
+function ambientPad(){
+  if(!soundOn) return;
+  const chords = [[220,277,330],[196,247,294],[175,220,262],[247,311,370]];
+  const chord = chords[Math.floor(Math.random()*chords.length)];
+  chord.forEach(f=>tone(f,3.4,"sine",.016));
+}
+setInterval(()=>{ if(mode==="playing") ambientPad(); }, 3600);
+
 // ---------- hud ----------
 let lastHudTime = "";
 function updateHud(force){
@@ -835,6 +845,20 @@ function drawBoard(now){
     bctx.fillText(f.text, f.x*cw, f.y*ch);
   }
   bctx.globalAlpha = 1;
+
+  // danger vignette when a sentry is close
+  if(mode === "playing"){
+    let nearest = 99;
+    for(const s of sentries) nearest = Math.min(nearest, Math.abs(s.x-player.x)+Math.abs(s.y-player.y));
+    if(nearest <= 3){
+      const a = (0.30 - nearest*0.07) * (0.75 + 0.25*Math.sin(now/130));
+      const vg = bctx.createRadialGradient(W/2,H/2,Math.min(W,H)*.34,W/2,H/2,Math.max(W,H)*.72);
+      vg.addColorStop(0,"rgba(255,60,110,0)");
+      vg.addColorStop(1,"rgba(255,60,110,"+a.toFixed(3)+")");
+      bctx.fillStyle = vg;
+      bctx.fillRect(0,0,W,H);
+    }
+  }
   bctx.restore();
 }
 
@@ -1013,6 +1037,11 @@ $("difficulty").addEventListener("click", e=>{
   newMaze();
 });
 $("btnNew").addEventListener("click", ()=>newMaze());
+$("seedLabel").addEventListener("click", ()=>{
+  const label = $("seedLabel").textContent;
+  if(navigator.clipboard) navigator.clipboard.writeText(label).catch(()=>{});
+  toast("Seed " + label + " copied — share the same maze");
+});
 $("btnDaily").addEventListener("click", ()=>{
   const d = new Date();
   const stamp = d.getFullYear()*10000 + (d.getMonth()+1)*100 + d.getDate();
