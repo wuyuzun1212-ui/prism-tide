@@ -18,8 +18,13 @@ clock, and against your own best run.
    every one of them.
 4. Reach the **glowing portal** in the far corner to finish the run.
 5. Dodge the **tide sentries** patrolling the maze — they chase when you get
-   close, and being caught drags you back to the start with a +5s penalty.
+   close, and being caught drags you back to the start.
    Pearls tucked into dead ends are worth bonus score.
+6. **Tide gates** — a handful of shortcut passages open and shut on a fixed
+   tide cycle (watch the countdown above the board; gates blink before they
+   turn). Wait for a shortcut, detour around a shut gate, or slip through and
+   leave a sentry stranded on the wrong side. The base maze never closes, so
+   a gate can reroute you but never trap you.
 
 Your exploration chart (top right) fills in as you move, sentries are always
 charted as pink pips, and the maze around you lights up where you have been.
@@ -61,9 +66,9 @@ Best times per difficulty are kept in your browser's local storage.
 
 ## Screenshots
 
-| Start of a run | Exploring — chart filling in | Portal open | Run complete |
+| Mid-run — sentries and tide gates | Exploring — chart filling in | Portal open | Run complete |
 | --- | --- | --- | --- |
-| ![Start of a run](screenshots/01-start.jpg) | ![Exploring](screenshots/02-exploring.jpg) | ![Portal open](screenshots/03-portal-open.jpg) | ![Run complete](screenshots/04-win.jpg) |
+| ![Mid-run](screenshots/01-start.jpg) | ![Exploring](screenshots/02-exploring.jpg) | ![Portal open](screenshots/03-portal-open.jpg) | ![Run complete](screenshots/04-win.jpg) |
 
 ## License
 
