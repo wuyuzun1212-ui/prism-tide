@@ -118,7 +118,7 @@
         <div class="stat"><span class="label">Time</span><span class="value" id="statTime">0:00.0</span></div>
         <div class="stat"><span class="label">Steps</span><span class="value" id="statSteps">0</span></div>
         <div class="stat"><span class="label">Shards</span><span class="value shards" id="statShards">◆ 0 / 3</span></div>
-        <div class="stat"><span class="label">Best</span><span class="value" id="statBest">—</span></div>
+        <div class="stat"><span class="label">Score</span><span class="value" id="statScore">0</span></div>
       </div>
       <div class="stage">
         <canvas id="board" aria-label="Maze. Use arrow keys, WASD, mouse clicks, swipes or the on-screen pad to move."></canvas>
@@ -141,7 +141,9 @@
       <div>
         <h3>Objective</h3>
         <p class="objective">Collect all <b>three ◆ tide-shards</b> hidden in the maze, then reach the
-        <span class="portal">glowing portal</span> in the far corner. The portal stays sealed until every shard is yours.</p>
+        <span class="portal">glowing portal</span> in the far corner. The portal stays sealed until every shard is yours.
+        Beware the <span style="color:#ff6b9d"><b>tide sentries</b></span> — caught, and the current drags you back to the start.
+        Pearls in dead ends are worth bonus score.</p>
       </div>
       <div>
         <h3>Difficulty</h3>
@@ -153,6 +155,7 @@
       </div>
       <div class="btnrow">
         <button class="btn" id="btnNew">↻ New maze</button>
+        <button class="btn" id="btnDaily">☀ Daily maze</button>
         <button class="btn" id="btnRestart">⟲ Restart</button>
         <button class="btn" id="btnPause">⏸ Pause</button>
         <button class="btn" id="btnSound">🔊 Sound on</button>
@@ -189,9 +192,9 @@ const DIRS = [ // 0=N 1=E 2=S 3=W
   {dx:-1,dy:0,  wall:"w", opp:"e"},
 ];
 const DIFFS = {
-  drift:{label:"Drift", cols:15, rows:11},
-  surge:{label:"Surge", cols:21, rows:15},
-  abyss:{label:"Abyss", cols:27, rows:19},
+  drift:{label:"Drift", cols:15, rows:11, sentries:1, sentryMs:540},
+  surge:{label:"Surge", cols:21, rows:15, sentries:2, sentryMs:470},
+  abyss:{label:"Abyss", cols:27, rows:19, sentries:3, sentryMs:410},
 };
 const SHARD_COUNT = 3;
 
@@ -227,6 +230,10 @@ let queuedDir = -1, autoPath = [];
 let arrivalPending = false;
 let soundOn = true, audioCtx = null;
 let toastTimer = 0;
+let sentries = [];             // [{x,y,px,py,path,nextMove}]
+let pearls = [];               // [{x,y,taken}] optional score pickups in dead ends
+let particles = [], floaters = [], trail = [];
+let catches = 0, invulnUntil = 0, shakeUntil = 0;
 
 const key = (x,y) => x + "," + y;
 const cellAt = (x,y) => cells[y*cols + x];
@@ -274,6 +281,7 @@ function generateMaze(){
   startCell = {x:0,y:0};
   exitCell = {x:cols-1, y:rows-1};
   placeShards();
+  placePearls();
   optimalSteps = computeOptimal();
 }
 
@@ -349,6 +357,59 @@ function placeShards(){
   }
 }
 
+function placePearls(){
+  // optional score pickups tucked into dead ends, so detours pay off
+  const fromStart = bfsDistances(startCell.x,startCell.y);
+  const taken = new Set(shards.map(s=>key(s.x,s.y)));
+  const deadEnds = cells.filter(c=>{
+    const walls = [c.n,c.e,c.s,c.w].filter(Boolean).length;
+    return walls === 3 && !taken.has(key(c.x,c.y)) &&
+      !(c.x===startCell.x && c.y===startCell.y) &&
+      !(c.x===exitCell.x && c.y===exitCell.y) &&
+      fromStart.get(key(c.x,c.y)) >= 6;
+  });
+  // shuffle with the maze rng, keep a spread of up to 8
+  for(let i=deadEnds.length-1;i>0;i--){
+    const j = Math.floor(rng()*(i+1));
+    [deadEnds[i],deadEnds[j]] = [deadEnds[j],deadEnds[i]];
+  }
+  pearls = [];
+  for(const c of deadEnds){
+    if(pearls.length >= 8) break;
+    if(pearls.some(p=>Math.abs(p.x-c.x)+Math.abs(p.y-c.y) < 5)) continue;
+    pearls.push({x:c.x,y:c.y,taken:false});
+  }
+}
+
+function spawnSentries(){
+  const srng = mulberry32((seed ^ 0x9E3779B9) >>> 0);
+  const fromStart = bfsDistances(startCell.x,startCell.y);
+  const maxDist = Math.max(...fromStart.values());
+  const far = cells.filter(c => fromStart.get(key(c.x,c.y)) >= maxDist*0.55 &&
+    !(c.x===exitCell.x && c.y===exitCell.y));
+  sentries = [];
+  for(let i=0;i<DIFFS[difficulty].sentries && far.length;i++){
+    const c = far[Math.floor(srng()*far.length)];
+    sentries.push({x:c.x, y:c.y, px:c.x, py:c.y, path:[], nextMove:0, phase:srng()*6.28});
+  }
+}
+
+function score(){
+  const pearlPts = pearls.filter(p=>p.taken).length * 50;
+  const shardPts = shards.filter(s=>s.taken).length * 200;
+  return Math.max(0, pearlPts + shardPts - catches*150);
+}
+
+function burst(cx,cy,color,count){
+  for(let i=0;i<(count||18);i++){
+    const a = Math.random()*Math.PI*2, sp = .4+Math.random()*1.6;
+    particles.push({x:cx,y:cy,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life:1,color});
+  }
+}
+function floater(cx,cy,text,color){
+  floaters.push({x:cx,y:cy,text,color:color||"#ffe9a8",life:1});
+}
+
 function computeOptimal(){
   const points = [startCell, ...shards, exitCell];
   const distMaps = points.map(p => bfsDistances(p.x,p.y));
@@ -378,6 +439,10 @@ function newMaze(newSeed){
 function resetRun(){
   player = {...startCell};
   shards.forEach(s => s.taken = false);
+  pearls.forEach(p => p.taken = false);
+  particles = []; floaters = []; trail = [];
+  catches = 0; invulnUntil = 0; shakeUntil = 0;
+  spawnSentries();
   explored = new Set(); visited = new Set();
   steps = 0; mode = "ready";
   timerStarted = false; elapsedBase = 0; finalTime = 0;
@@ -443,14 +508,70 @@ function onArrive(){
   if(shard){
     shard.taken = true;
     const got = shards.filter(s=>s.taken).length;
+    burst(player.x+.5, player.y+.5, "#ffb454", 26);
+    floater(player.x+.5, player.y+.2, "+200");
     tone(660,.12,"triangle",.07); setTimeout(()=>tone(990,.16,"triangle",.07),90);
     toast(got < SHARD_COUNT ? `Shard ${got} of ${SHARD_COUNT} — ${SHARD_COUNT-got} to go` : "All shards gathered — the portal is open!");
-    updateHud();
+    updateHud(true);
   }
+  const pearl = pearls.find(p => !p.taken && p.x===player.x && p.y===player.y);
+  if(pearl){
+    pearl.taken = true;
+    burst(player.x+.5, player.y+.5, "#aef3ff", 12);
+    floater(player.x+.5, player.y+.2, "+50", "#aef3ff");
+    tone(1180,.09,"sine",.05);
+    updateHud(true);
+  }
+  checkCatch(performance.now());
   if(player.x===exitCell.x && player.y===exitCell.y){
     if(shards.every(s=>s.taken)) winRun();
     else { tone(180,.18,"sawtooth",.04); toast("The portal is sealed — collect every ◆ shard first"); }
   }
+}
+
+// ---------- tide sentries ----------
+function updateSentries(now){
+  if(mode !== "playing" || !timerStarted) return;
+  const period = DIFFS[difficulty].sentryMs;
+  for(const s of sentries){
+    if(now < s.nextMove) continue;
+    s.nextMove = now + period;
+    const toPlayer = bfsPath(s.x,s.y,player.x,player.y);
+    let dirIdx = -1;
+    if(toPlayer && toPlayer.length && toPlayer.length <= 5){
+      dirIdx = toPlayer[0];               // close enough to smell the prism: chase
+      s.path = [];
+    } else {
+      if(!s.path.length){
+        const tx = Math.floor(Math.random()*cols), ty = Math.floor(Math.random()*rows);
+        s.path = bfsPath(s.x,s.y,tx,ty) || [];
+      }
+      if(s.path.length) dirIdx = s.path.shift();
+    }
+    if(dirIdx >= 0){
+      const dir = DIRS[dirIdx];
+      if(!cellAt(s.x,s.y)[dir.wall]){ s.x += dir.dx; s.y += dir.dy; }
+      else s.path = [];
+    }
+  }
+  checkCatch(now);
+}
+
+function checkCatch(now){
+  if(mode !== "playing" || now < invulnUntil) return;
+  if(!sentries.some(s => s.x===player.x && s.y===player.y)) return;
+  catches++;
+  shakeUntil = now + 380;
+  invulnUntil = now + 2600;
+  burst(player.x+.5, player.y+.5, "#ff6b9d", 30);
+  floater(player.x+.5, player.y+.2, "CAUGHT −150", "#ff9dbd");
+  tone(220,.25,"sawtooth",.06); setTimeout(()=>tone(147,.3,"sawtooth",.06),120);
+  if(timerStarted) elapsedBase += 5000;   // the current costs you five seconds
+  player = {...startCell};
+  anim = null; autoPath = []; queuedDir = -1; arrivalPending = false;
+  reveal(player.x,player.y);
+  toast("A sentry caught you — dragged back to the start (+5s)");
+  updateHud(true);
 }
 
 function winRun(){
@@ -461,14 +582,19 @@ function winRun(){
   const best = saveBest(finalTime);
   const ratio = steps/Math.max(1,optimalSteps);
   const rank = ratio<=1.12 ? "S" : ratio<=1.35 ? "A" : ratio<=1.7 ? "B" : ratio<=2.2 ? "C" : "D";
+  const stars = rank==="S" ? "★★★" : rank==="A"||rank==="B" ? "★★☆" : "★☆☆";
+  burst(exitCell.x+.5, exitCell.y+.5, "#39d6c0", 46);
   overlay.innerHTML = `
     <div class="rank">${rank}</div>
     <h2>Portal reached</h2>
+    <div style="font-size:26px;letter-spacing:6px;color:#ffb454">${stars}</div>
     <div class="big-stats">
       <div><b>${fmtTime(finalTime)}</b><span>Time</span></div>
       <div><b>${steps}</b><span>Steps</span></div>
       <div><b>${optimalSteps}</b><span>Optimal route</span></div>
+      <div><b>${score()}</b><span>Score</span></div>
     </div>
+    <p style="font-size:13px">Pearls ${pearls.filter(p=>p.taken).length}/${pearls.length} · caught by sentries ${catches}×</p>
     <p>${best ? "New best time on " + DIFFS[difficulty].label + "." : "Best on " + DIFFS[difficulty].label + ": " + fmtTime(loadBest()) + "."}
        ${rank==="S" ? "Nearly a perfect line through the tide." : "A cleaner route is hiding in there."}</p>
     <button class="btn primary" id="ovNew">↻ New maze</button>`;
@@ -503,7 +629,8 @@ function showStartOverlay(){
     <h2>${DIFFS[difficulty].label} tide</h2>
     <p>Collect the three <b style="color:var(--accent2)">◆ tide-shards</b>, then escape through the
        <b style="color:var(--accent)">portal</b>. Your chart fills in as you explore —
-       the clock starts on your first step.</p>
+       the clock starts on your first step. Dodge the <b style="color:#ff6b9d">tide sentries</b>:
+       caught means dragged back to the start.</p>
     <button class="btn primary" id="ovStart">▶ Start</button>
     <p style="font-size:13px">Arrow keys / WASD · click a charted cell · swipe</p>`;
   overlay.classList.remove("hidden");
@@ -553,8 +680,8 @@ function updateHud(force){
   if(force || t !== lastHudTime){ $("statTime").textContent = t; lastHudTime = t; }
   $("statSteps").textContent = steps;
   $("statShards").textContent = "◆ " + shards.filter(s=>s.taken).length + " / " + SHARD_COUNT;
+  $("statScore").textContent = score();
   const best = loadBest();
-  $("statBest").textContent = best ? fmtTime(best) : "—";
   $("bestLine").innerHTML = best
     ? "Best " + DIFFS[difficulty].label + " run: <b>" + fmtTime(best) + "</b> · optimal route this maze: <b>" + optimalSteps + " steps</b>"
     : "No finished " + DIFFS[difficulty].label + " run yet · optimal route this maze: <b>" + optimalSteps + " steps</b>";
@@ -573,6 +700,18 @@ function drawBoard(now){
   const W = board.width, H = board.height;
   const cw = W/cols, ch = H/rows;
   bctx.clearRect(0,0,W,H);
+  bctx.save();
+  if(now < shakeUntil){
+    const m = Math.min(cw,ch)*.14;
+    bctx.translate((Math.random()-.5)*2*m,(Math.random()-.5)*2*m);
+  }
+  // drifting motes in the deep water
+  bctx.fillStyle = "rgba(160,225,255,.35)";
+  for(let i=0;i<46;i++){
+    const mx = ((i*197.3 + now*.008*(1+i%3)) % W);
+    const my = ((i*131.7 + Math.sin(now/1600+i)*9) % H + H) % H;
+    bctx.beginPath(); bctx.arc(mx,my,1.4+(i%3),0,Math.PI*2); bctx.fill();
+  }
 
   // floor: explored cells glow, the rest stays in deep water
   for(const c of cells){
@@ -586,6 +725,16 @@ function drawBoard(now){
 
   // exit portal (always marked — it is the goal)
   drawPortal((exitCell.x+.5)*cw,(exitCell.y+.5)*ch,Math.min(cw,ch),now);
+
+  // pearls in dead ends
+  for(const p of pearls){
+    if(p.taken) continue;
+    const pr = Math.min(cw,ch)*(.13+.03*Math.sin(now/300+p.x+p.y));
+    bctx.shadowColor = "rgba(174,243,255,.9)"; bctx.shadowBlur = pr*1.6;
+    bctx.fillStyle = "#dff7ff";
+    bctx.beginPath(); bctx.arc((p.x+.5)*cw,(p.y+.5)*ch,pr,0,Math.PI*2); bctx.fill();
+  }
+  bctx.shadowBlur = 0;
 
   // shards
   for(const s of shards){
@@ -635,6 +784,58 @@ function drawBoard(now){
   bctx.shadowBlur = 0;
   bctx.fillStyle = "rgba(4,34,43,.85)";
   bctx.beginPath(); bctx.arc(cxp,cyp,r*.34,0,Math.PI*2); bctx.fill();
+  if(now < invulnUntil){ // brief shield ring after a catch
+    bctx.strokeStyle = "rgba(174,243,255,.8)"; bctx.lineWidth = Math.max(2,r*.12);
+    bctx.beginPath(); bctx.arc(cxp,cyp,r*1.45,0,Math.PI*2); bctx.stroke();
+  }
+
+  // tide sentries
+  for(const s of sentries){
+    s.px += (s.x-s.px)*.16; s.py += (s.y-s.py)*.16;
+    const sx=(s.px+.5)*cw, sy=(s.py+.5)*ch, sr=Math.min(cw,ch)*.32;
+    bctx.save(); bctx.translate(sx,sy);
+    bctx.shadowColor = "rgba(255,107,157,.95)"; bctx.shadowBlur = sr*1.2;
+    bctx.strokeStyle = "rgba(255,107,157,.85)"; bctx.lineWidth = Math.max(2,sr*.16);
+    for(let i=0;i<6;i++){ // rotating spikes
+      const a = now/420 + s.phase + i*Math.PI/3;
+      bctx.beginPath();
+      bctx.moveTo(Math.cos(a)*sr*.75,Math.sin(a)*sr*.75);
+      bctx.lineTo(Math.cos(a)*sr*1.25,Math.sin(a)*sr*1.25);
+      bctx.stroke();
+    }
+    const sg = bctx.createRadialGradient(-sr*.35,-sr*.35,sr*.15,0,0,sr);
+    sg.addColorStop(0,"#ffd3e2"); sg.addColorStop(.5,"#ff6b9d"); sg.addColorStop(1,"#c2185b");
+    bctx.fillStyle = sg;
+    bctx.beginPath(); bctx.arc(0,0,sr,0,Math.PI*2); bctx.fill();
+    bctx.shadowBlur = 0;
+    bctx.fillStyle = "#2b0a18"; // watching eye, tracks the player
+    const ea = Math.atan2(py-s.py,px-s.px);
+    bctx.beginPath(); bctx.arc(Math.cos(ea)*sr*.34,Math.sin(ea)*sr*.34,sr*.30,0,Math.PI*2); bctx.fill();
+    bctx.fillStyle = "#fff";
+    bctx.beginPath(); bctx.arc(Math.cos(ea)*sr*.42,Math.sin(ea)*sr*.42,sr*.11,0,Math.PI*2); bctx.fill();
+    bctx.restore();
+  }
+
+  // particles + floating score text
+  particles = particles.filter(p=>p.life>0);
+  for(const p of particles){
+    p.x += p.vx*.045; p.y += p.vy*.045; p.vx*=.94; p.vy*=.94; p.life -= .022;
+    bctx.globalAlpha = Math.max(0,p.life);
+    bctx.fillStyle = p.color;
+    bctx.beginPath(); bctx.arc(p.x*cw,p.y*ch,Math.min(cw,ch)*.07,0,Math.PI*2); bctx.fill();
+  }
+  bctx.globalAlpha = 1;
+  floaters = floaters.filter(f=>f.life>0);
+  bctx.font = "700 " + Math.round(Math.min(cw,ch)*.52) + "px system-ui, sans-serif";
+  bctx.textAlign = "center";
+  for(const f of floaters){
+    f.y -= .012; f.life -= .016;
+    bctx.globalAlpha = Math.max(0,f.life);
+    bctx.fillStyle = f.color;
+    bctx.fillText(f.text, f.x*cw, f.y*ch);
+  }
+  bctx.globalAlpha = 1;
+  bctx.restore();
 }
 
 function drawPortal(cx,cy,cell,now){
@@ -712,6 +913,13 @@ function drawMinimap(){
     mctx.moveTo(cx,cy-r);mctx.lineTo(cx+r*.7,cy);mctx.lineTo(cx,cy+r);mctx.lineTo(cx-r*.7,cy);
     mctx.closePath();mctx.fill();
   }
+  for(const s of sentries){ // sentries are always charted — fair warning
+    mctx.fillStyle = "#ff6b9d";
+    mctx.shadowColor = "#ff6b9d"; mctx.shadowBlur = 7;
+    mctx.beginPath();
+    mctx.arc((s.x+.5)*cw,(s.y+.5)*ch,Math.min(cw,ch)*.30,0,Math.PI*2);
+    mctx.fill();
+  }
   mctx.fillStyle = "#ffffff";
   mctx.shadowColor = "#39d6c0"; mctx.shadowBlur = 8;
   mctx.beginPath();
@@ -730,6 +938,7 @@ function tick(now){
       else if(autoPath.length){ tryMove(autoPath.shift()); }
     }
   }
+  updateSentries(now);
   drawBoard(now);
   drawMinimap();
   if(mode === "playing" && timerStarted) updateHud();
@@ -804,6 +1013,12 @@ $("difficulty").addEventListener("click", e=>{
   newMaze();
 });
 $("btnNew").addEventListener("click", ()=>newMaze());
+$("btnDaily").addEventListener("click", ()=>{
+  const d = new Date();
+  const stamp = d.getFullYear()*10000 + (d.getMonth()+1)*100 + d.getDate();
+  newMaze((stamp*2654435761)>>>0);
+  toast("Daily maze — same tide for everyone today");
+});
 $("btnRestart").addEventListener("click", ()=>{ resetRun(); showStartOverlay(); updateHud(true); });
 $("btnPause").addEventListener("click", togglePause);
 $("btnSound").addEventListener("click", ()=>{
