@@ -148,6 +148,14 @@
         Beware the <span style="color:#ff6b9d"><b>tide sentries</b></span> — caught, and the current drags you back to the start.
         Pearls in dead ends are worth bonus score. <b>Tide gates</b> open and shut with the tide every few seconds —
         time them to take shortcuts, or to leave a sentry stranded on the wrong side.</p>
+        <p style="font-size:13px;margin:8px 0 0;color:#9fd8e8">
+          <span style="color:#ffb454">◆</span> shard ·
+          <span style="color:#dff7ff">●</span> pearl +50 ·
+          <span style="color:#ff6b9d">✹</span> sentry ·
+          <span style="color:#39d6c0">≫</span> gate open ·
+          <span style="color:#ff965a">|||</span> gate shut ·
+          near miss +25
+        </p>
       </div>
       <div>
         <h3>Difficulty</h3>
@@ -238,6 +246,8 @@ let sentries = [];             // [{x,y,px,py,path,nextMove}]
 let pearls = [];               // [{x,y,taken}] optional score pickups in dead ends
 let particles = [], floaters = [], trail = [];
 let catches = 0, invulnUntil = 0, shakeUntil = 0;
+let pathHistory = [];          // every cell the player has stepped on, for the win-route trace
+let lastDir = 1, nearMissArmed = false, nearMisses = 0;
 let tideGates = [];            // [{x,y,dir,phase}] extra passages that open/close with the tide
 let tideStart = 0;
 const TIDE_MS = 9000;
@@ -431,7 +441,7 @@ function spawnSentries(){
 function score(){
   const pearlPts = pearls.filter(p=>p.taken).length * 50;
   const shardPts = shards.filter(s=>s.taken).length * 200;
-  return Math.max(0, pearlPts + shardPts - catches*150);
+  return Math.max(0, pearlPts + shardPts + nearMisses*25 - catches*150);
 }
 
 function burst(cx,cy,color,count){
@@ -475,6 +485,7 @@ function resetRun(){
   shards.forEach(s => s.taken = false);
   pearls.forEach(p => p.taken = false);
   particles = []; floaters = []; trail = [];
+  pathHistory = [{...startCell}]; nearMisses = 0; nearMissArmed = false;
   catches = 0; invulnUntil = 0; shakeUntil = 0;
   spawnSentries();
   explored = new Set(); visited = new Set();
@@ -533,6 +544,8 @@ function tryMove(dirIdx){
   if(!timerStarted){ timerStarted = true; timerStamp = performance.now(); }
   anim = {fx:player.x, fy:player.y, tx:nx, ty:ny, t0:performance.now(), dur:115};
   player = {x:nx,y:ny};
+  lastDir = dirIdx;
+  pathHistory.push({x:nx,y:ny});
   steps++;
   visited.add(key(nx,ny));
   reveal(nx,ny);
@@ -560,6 +573,16 @@ function onArrive(){
     burst(player.x+.5, player.y+.5, "#aef3ff", 12);
     floater(player.x+.5, player.y+.2, "+50", "#aef3ff");
     tone(1180,.09,"sine",.05);
+    updateHud(true);
+  }
+  // near-miss: brush past a sentry and get clear for bonus score
+  const nearestSentry = sentries.length
+    ? Math.min(...sentries.map(s=>Math.abs(s.x-player.x)+Math.abs(s.y-player.y))) : 99;
+  if(nearestSentry === 1) nearMissArmed = true;
+  else if(nearMissArmed && nearestSentry >= 3){
+    nearMissArmed = false; nearMisses++;
+    floater(player.x+.5, player.y+.2, "NEAR MISS +25", "#8ff5e2");
+    tone(880,.1,"triangle",.05);
     updateHud(true);
   }
   checkCatch(performance.now());
@@ -607,6 +630,7 @@ function checkCatch(now){
   floater(player.x+.5, player.y+.2, "CAUGHT −150", "#ff9dbd");
   tone(220,.25,"sawtooth",.06); setTimeout(()=>tone(147,.3,"sawtooth",.06),120);
   player = {...startCell};
+  pathHistory.push(null); // break the route trace where the current dragged you
   anim = null; autoPath = []; queuedDir = -1; arrivalPending = false;
   reveal(player.x,player.y);
   toast("A sentry caught you — dragged back to the start");
@@ -792,21 +816,46 @@ function drawBoard(now){
     drawShard((s.x+.5)*cw,(s.y+.5)*ch+bob,Math.min(cw,ch)*.30,now);
   }
 
-  // walls
+  // win-route trace: the line you actually swam, drawn once you escape
+  if(mode === "won" && pathHistory.length > 1){
+    bctx.strokeStyle = "rgba(255,200,90,.85)";
+    bctx.lineWidth = Math.max(2,Math.min(cw,ch)*.14);
+    bctx.lineJoin = "round"; bctx.lineCap = "round";
+    bctx.shadowColor = "rgba(255,180,84,.8)"; bctx.shadowBlur = Math.min(cw,ch)*.3;
+    bctx.beginPath();
+    let pen = false;
+    for(const p of pathHistory){
+      if(!p){ pen = false; continue; }
+      const x=(p.x+.5)*cw, y=(p.y+.5)*ch;
+      if(!pen){ bctx.moveTo(x,y); pen = true; } else bctx.lineTo(x,y);
+    }
+    bctx.stroke();
+    bctx.shadowBlur = 0;
+  }
+
+  // walls — each difficulty has its own water: drift green, surge cyan, abyss violet
+  const wallSeen = {drift:"rgba(140,240,200,.95)", surge:"rgba(150,225,250,.95)", abyss:"rgba(190,170,255,.95)"}[difficulty];
+  const wallGlow = {drift:"rgba(64,220,160,.35)", surge:"rgba(57,214,192,.35)", abyss:"rgba(155,140,255,.4)"}[difficulty];
   bctx.lineCap = "round";
   for(const c of cells){
     const seen = explored.has(key(c.x,c.y));
-    bctx.strokeStyle = seen ? "rgba(150,225,250,.95)" : "rgba(90,140,175,.38)";
-    bctx.lineWidth = Math.max(2, Math.min(cw,ch)*.13);
-    bctx.shadowColor = seen ? "rgba(57,214,192,.35)" : "transparent";
-    bctx.shadowBlur = seen ? Math.min(cw,ch)*.18 : 0;
     const x0=c.x*cw, y0=c.y*ch, x1=x0+cw, y1=y0+ch;
-    bctx.beginPath();
-    if(c.n){ bctx.moveTo(x0,y0); bctx.lineTo(x1,y0); }
-    if(c.w){ bctx.moveTo(x0,y0); bctx.lineTo(x0,y1); }
-    if(c.x===cols-1 && c.e){ bctx.moveTo(x1,y0); bctx.lineTo(x1,y1); }
-    if(c.y===rows-1 && c.s){ bctx.moveTo(x0,y1); bctx.lineTo(x1,y1); }
-    bctx.stroke();
+    const trace = (ox,oy)=>{
+      bctx.beginPath();
+      if(c.n){ bctx.moveTo(x0+ox,y0+oy); bctx.lineTo(x1+ox,y0+oy); }
+      if(c.w){ bctx.moveTo(x0+ox,y0+oy); bctx.lineTo(x0+ox,y1+oy); }
+      if(c.x===cols-1 && c.e){ bctx.moveTo(x1+ox,y0+oy); bctx.lineTo(x1+ox,y1+oy); }
+      if(c.y===rows-1 && c.s){ bctx.moveTo(x0+ox,y1+oy); bctx.lineTo(x1+ox,y1+oy); }
+    };
+    // submerged under-edge gives the walls a hint of volume
+    bctx.strokeStyle = seen ? "rgba(10,60,80,.85)" : "rgba(8,30,48,.6)";
+    bctx.lineWidth = Math.max(2, Math.min(cw,ch)*.13);
+    bctx.shadowBlur = 0;
+    trace(0, Math.min(cw,ch)*.09); bctx.stroke();
+    bctx.strokeStyle = seen ? wallSeen : "rgba(90,140,175,.38)";
+    bctx.shadowColor = seen ? wallGlow : "transparent";
+    bctx.shadowBlur = seen ? Math.min(cw,ch)*.18 : 0;
+    trace(0,0); bctx.stroke();
   }
   bctx.shadowBlur = 0;
 
@@ -857,15 +906,29 @@ function drawBoard(now){
     px = anim.fx + (anim.tx-anim.fx)*e;
     py = anim.fy + (anim.ty-anim.fy)*e;
   }
-  const cxp=(px+.5)*cw, cyp=(py+.5)*ch, r=Math.min(cw,ch)*.30;
-  const grad = bctx.createRadialGradient(cxp-r*.4,cyp-r*.4,r*.15,cxp,cyp,r);
-  grad.addColorStop(0,"#ffffff"); grad.addColorStop(.45,"#8ff5e2"); grad.addColorStop(1,"#12a58c");
+  const cxp=(px+.5)*cw, cyp=(py+.5)*ch, r=Math.min(cw,ch)*.34;
+  // the prism: a faceted diamond that leans into its direction of travel
+  bctx.save(); bctx.translate(cxp,cyp);
+  bctx.rotate(Math.atan2(DIRS[lastDir].dy,DIRS[lastDir].dx) + Math.PI/2 + Math.sin(now/240)*.07);
   bctx.shadowColor = "rgba(57,214,192,.9)"; bctx.shadowBlur = r*1.1;
+  const grad = bctx.createLinearGradient(0,-r,0,r);
+  grad.addColorStop(0,"#ffffff"); grad.addColorStop(.45,"#8ff5e2"); grad.addColorStop(1,"#0e8f78");
   bctx.fillStyle = grad;
-  bctx.beginPath(); bctx.arc(cxp,cyp,r,0,Math.PI*2); bctx.fill();
+  bctx.beginPath();
+  bctx.moveTo(0,-r); bctx.lineTo(r*.72,r*.15); bctx.lineTo(r*.38,r*.85);
+  bctx.lineTo(-r*.38,r*.85); bctx.lineTo(-r*.72,r*.15);
+  bctx.closePath(); bctx.fill();
   bctx.shadowBlur = 0;
-  bctx.fillStyle = "rgba(4,34,43,.85)";
-  bctx.beginPath(); bctx.arc(cxp,cyp,r*.34,0,Math.PI*2); bctx.fill();
+  bctx.strokeStyle = "rgba(255,255,255,.75)"; bctx.lineWidth = Math.max(1,r*.08);
+  bctx.beginPath();
+  bctx.moveTo(0,-r); bctx.lineTo(0,r*.85);
+  bctx.moveTo(-r*.72,r*.15); bctx.lineTo(r*.72,r*.15);
+  bctx.stroke();
+  bctx.fillStyle = "rgba(4,34,43,.9)"; // eye near the tip
+  bctx.beginPath(); bctx.arc(0,-r*.38,r*.17,0,Math.PI*2); bctx.fill();
+  bctx.fillStyle = "#fff";
+  bctx.beginPath(); bctx.arc(r*.06,-r*.45,r*.06,0,Math.PI*2); bctx.fill();
+  bctx.restore();
   if(now < invulnUntil){ // brief shield ring after a catch
     bctx.strokeStyle = "rgba(174,243,255,.8)"; bctx.lineWidth = Math.max(2,r*.12);
     bctx.beginPath(); bctx.arc(cxp,cyp,r*1.45,0,Math.PI*2); bctx.stroke();
