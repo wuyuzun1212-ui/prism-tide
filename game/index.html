@@ -604,7 +604,9 @@ function updateSentries(now){
     if(toPlayer && toPlayer.length && toPlayer.length <= 4){
       dirIdx = toPlayer[0];               // close enough to smell the prism: chase
       s.path = [];
+      s.chasing = true;
     } else {
+      s.chasing = false;
       if(!s.path.length){
         const tx = Math.floor(Math.random()*cols), ty = Math.floor(Math.random()*rows);
         s.path = bfsPath(s.x,s.y,tx,ty) || [];
@@ -958,6 +960,12 @@ function drawBoard(now){
     bctx.beginPath(); bctx.arc(Math.cos(ea)*sr*.34,Math.sin(ea)*sr*.34,sr*.30,0,Math.PI*2); bctx.fill();
     bctx.fillStyle = "#fff";
     bctx.beginPath(); bctx.arc(Math.cos(ea)*sr*.42,Math.sin(ea)*sr*.42,sr*.11,0,Math.PI*2); bctx.fill();
+    if(s.chasing){ // alert mark: this sentry has your scent
+      bctx.fillStyle = "#ffe9a8";
+      bctx.font = "800 " + Math.round(sr*1.15) + "px system-ui, sans-serif";
+      bctx.textAlign = "center";
+      bctx.fillText("!", 0, -sr*1.45);
+    }
     bctx.restore();
   }
 
