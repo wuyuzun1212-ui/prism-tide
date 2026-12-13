@@ -120,6 +120,9 @@
         <div class="stat"><span class="label">Shards</span><span class="value shards" id="statShards">◆ 0 / 3</span></div>
         <div class="stat"><span class="label">Score</span><span class="value" id="statScore">0</span></div>
       </div>
+      <div id="tideBar" style="display:flex;justify-content:space-between;align-items:center;padding:2px 4px 8px;font-size:13px;letter-spacing:.08em;color:#9fd8e8">
+        <span>🌊 TIDE GATES</span><span id="tideLabel">—</span>
+      </div>
       <div class="stage">
         <canvas id="board" aria-label="Maze. Use arrow keys, WASD, mouse clicks, swipes or the on-screen pad to move."></canvas>
         <div class="overlay" id="overlay"></div>
@@ -143,7 +146,8 @@
         <p class="objective">Collect all <b>three ◆ tide-shards</b> hidden in the maze, then reach the
         <span class="portal">glowing portal</span> in the far corner. The portal stays sealed until every shard is yours.
         Beware the <span style="color:#ff6b9d"><b>tide sentries</b></span> — caught, and the current drags you back to the start.
-        Pearls in dead ends are worth bonus score.</p>
+        Pearls in dead ends are worth bonus score. <b>Tide gates</b> open and shut with the tide every few seconds —
+        time them to take shortcuts, or to leave a sentry stranded on the wrong side.</p>
       </div>
       <div>
         <h3>Difficulty</h3>
@@ -192,9 +196,9 @@ const DIRS = [ // 0=N 1=E 2=S 3=W
   {dx:-1,dy:0,  wall:"w", opp:"e"},
 ];
 const DIFFS = {
-  drift:{label:"Drift", cols:15, rows:11, sentries:1, sentryMs:540},
-  surge:{label:"Surge", cols:21, rows:15, sentries:2, sentryMs:470},
-  abyss:{label:"Abyss", cols:27, rows:19, sentries:3, sentryMs:410},
+  drift:{label:"Drift", cols:15, rows:11, sentries:1, sentryMs:620},
+  surge:{label:"Surge", cols:21, rows:15, sentries:2, sentryMs:560},
+  abyss:{label:"Abyss", cols:27, rows:19, sentries:3, sentryMs:500},
 };
 const SHARD_COUNT = 3;
 
@@ -234,6 +238,9 @@ let sentries = [];             // [{x,y,px,py,path,nextMove}]
 let pearls = [];               // [{x,y,taken}] optional score pickups in dead ends
 let particles = [], floaters = [], trail = [];
 let catches = 0, invulnUntil = 0, shakeUntil = 0;
+let tideGates = [];            // [{x,y,dir,phase}] extra passages that open/close with the tide
+let tideStart = 0;
+const TIDE_MS = 9000;
 
 const key = (x,y) => x + "," + y;
 const cellAt = (x,y) => cells[y*cols + x];
@@ -268,14 +275,25 @@ function generateMaze(){
   }
   // braid: knock out a few extra walls so routes have choices, not one forced path
   const braidCount = Math.floor(cols*rows*0.045);
+  const braidEdges = [];
   for(let i=0;i<braidCount;i++){
     const c = cells[Math.floor(rng()*cells.length)];
-    const dir = DIRS[Math.floor(rng()*4)];
+    const dirIdx = Math.floor(rng()*4);
+    const dir = DIRS[dirIdx];
     const nx = c.x+dir.dx, ny = c.y+dir.dy;
     if(inBounds(nx,ny) && c[dir.wall]){
       c[dir.wall] = false;
       cellAt(nx,ny)[dir.opp] = false;
+      braidEdges.push({x:c.x,y:c.y,dir:dirIdx});
     }
+  }
+  // tide gates: some braided shortcuts breathe with the tide. The base maze
+  // always stays open, so a closed gate can reroute you but never trap you.
+  tideGates = [];
+  for(const e of braidEdges){
+    if(tideGates.length >= 6) break;
+    if(tideGates.some(g=>Math.abs(g.x-e.x)+Math.abs(g.y-e.y) < 4)) continue;
+    tideGates.push({...e, phase: tideGates.length % 2});
   }
 
   startCell = {x:0,y:0};
@@ -283,6 +301,21 @@ function generateMaze(){
   placeShards();
   placePearls();
   optimalSteps = computeOptimal();
+}
+
+function tidePhase(now){
+  if(!tideStart) return 0;
+  return Math.floor(((now||performance.now())-tideStart)/TIDE_MS) % 2;
+}
+function gateAt(x,y,dirIdx){
+  // a gate stored on (x,y,dir) also blocks the reverse crossing
+  return tideGates.find(g =>
+    (g.x===x && g.y===y && g.dir===dirIdx) ||
+    (g.x===x+DIRS[dirIdx].dx && g.y===y+DIRS[dirIdx].dy && g.dir===(dirIdx+2)%4));
+}
+function gateClosed(x,y,dirIdx,now){
+  const g = gateAt(x,y,dirIdx);
+  return !!g && g.phase !== tidePhase(now);
 }
 
 function bfsDistances(sx,sy,passable){
@@ -314,6 +347,7 @@ function bfsPath(sx,sy,tx,ty,passable){
     for(let i=0;i<4;i++){
       const dir = DIRS[i];
       if(c[dir.wall]) continue;
+      if(gateClosed(cur.x,cur.y,i)) continue;
       const nx = cur.x+dir.dx, ny = cur.y+dir.dy;
       if(!inBounds(nx,ny) || prev.has(key(nx,ny))) continue;
       if(passable && !passable(nx,ny)) continue;
@@ -462,6 +496,7 @@ function reveal(cx,cy){
 function startRun(){
   if(mode !== "ready") return;
   mode = "playing";
+  tideStart = performance.now();
   hideOverlay();
   toast("Find the three ◆ shards");
 }
@@ -487,6 +522,11 @@ function tryMove(dirIdx){
   const dir = DIRS[dirIdx];
   const cur = cellAt(player.x,player.y);
   if(cur[dir.wall]){ bump(); return false; }
+  if(gateClosed(player.x,player.y,dirIdx)){
+    tone(196,.14,"triangle",.05);
+    toast("That tide gate is shut — wait for the tide to turn");
+    return false;
+  }
   const nx = player.x+dir.dx, ny = player.y+dir.dy;
   if(!inBounds(nx,ny)){ bump(); return false; }
 
@@ -538,7 +578,7 @@ function updateSentries(now){
     s.nextMove = now + period;
     const toPlayer = bfsPath(s.x,s.y,player.x,player.y);
     let dirIdx = -1;
-    if(toPlayer && toPlayer.length && toPlayer.length <= 5){
+    if(toPlayer && toPlayer.length && toPlayer.length <= 4){
       dirIdx = toPlayer[0];               // close enough to smell the prism: chase
       s.path = [];
     } else {
@@ -550,7 +590,7 @@ function updateSentries(now){
     }
     if(dirIdx >= 0){
       const dir = DIRS[dirIdx];
-      if(!cellAt(s.x,s.y)[dir.wall]){ s.x += dir.dx; s.y += dir.dy; }
+      if(!cellAt(s.x,s.y)[dir.wall] && !gateClosed(s.x,s.y,dirIdx,now)){ s.x += dir.dx; s.y += dir.dy; }
       else s.path = [];
     }
   }
@@ -566,11 +606,10 @@ function checkCatch(now){
   burst(player.x+.5, player.y+.5, "#ff6b9d", 30);
   floater(player.x+.5, player.y+.2, "CAUGHT −150", "#ff9dbd");
   tone(220,.25,"sawtooth",.06); setTimeout(()=>tone(147,.3,"sawtooth",.06),120);
-  if(timerStarted) elapsedBase += 5000;   // the current costs you five seconds
   player = {...startCell};
   anim = null; autoPath = []; queuedDir = -1; arrivalPending = false;
   reveal(player.x,player.y);
-  toast("A sentry caught you — dragged back to the start (+5s)");
+  toast("A sentry caught you — dragged back to the start");
   updateHud(true);
 }
 
@@ -716,7 +755,7 @@ function drawBoard(now){
     bctx.translate((Math.random()-.5)*2*m,(Math.random()-.5)*2*m);
   }
   // drifting motes in the deep water
-  bctx.fillStyle = "rgba(160,225,255,.35)";
+  bctx.fillStyle = "rgba(160,225,255,.18)";
   for(let i=0;i<46;i++){
     const mx = ((i*197.3 + now*.008*(1+i%3)) % W);
     const my = ((i*131.7 + Math.sin(now/1600+i)*9) % H + H) % H;
@@ -759,8 +798,8 @@ function drawBoard(now){
     const seen = explored.has(key(c.x,c.y));
     bctx.strokeStyle = seen ? "rgba(150,225,250,.95)" : "rgba(90,140,175,.38)";
     bctx.lineWidth = Math.max(2, Math.min(cw,ch)*.13);
-    bctx.shadowColor = seen ? "rgba(57,214,192,.55)" : "transparent";
-    bctx.shadowBlur = seen ? Math.min(cw,ch)*.35 : 0;
+    bctx.shadowColor = seen ? "rgba(57,214,192,.35)" : "transparent";
+    bctx.shadowBlur = seen ? Math.min(cw,ch)*.18 : 0;
     const x0=c.x*cw, y0=c.y*ch, x1=x0+cw, y1=y0+ch;
     bctx.beginPath();
     if(c.n){ bctx.moveTo(x0,y0); bctx.lineTo(x1,y0); }
@@ -768,6 +807,39 @@ function drawBoard(now){
     if(c.x===cols-1 && c.e){ bctx.moveTo(x1,y0); bctx.lineTo(x1,y1); }
     if(c.y===rows-1 && c.s){ bctx.moveTo(x0,y1); bctx.lineTo(x1,y1); }
     bctx.stroke();
+  }
+  bctx.shadowBlur = 0;
+
+  // tide gates: braided shortcuts that breathe open and shut
+  for(const g of tideGates){
+    const dir = DIRS[g.dir];
+    const mx = (g.x+.5+dir.dx*.5)*cw, my = (g.y+.5+dir.dy*.5)*ch;
+    const open = g.phase === tidePhase(now);
+    const left = tideStart ? TIDE_MS - ((now-tideStart) % TIDE_MS) : TIDE_MS;
+    const warning = left < 1500 && Math.floor(now/180)%2===0;
+    const cell = Math.min(cw,ch);
+    bctx.save(); bctx.translate(mx,my);
+    bctx.rotate(dir.dx!==0 ? 0 : Math.PI/2);
+    bctx.strokeStyle = warning ? "#ffe9a8" : open ? "rgba(57,214,192,.95)" : "rgba(255,150,90,.95)";
+    bctx.lineWidth = Math.max(2.5,cell*.11);
+    bctx.shadowColor = bctx.strokeStyle; bctx.shadowBlur = cell*.3;
+    if(open){
+      for(const off of [-.16,0,.16]){ // flowing chevrons
+        bctx.beginPath();
+        bctx.moveTo(-cell*.14, off*cell - cell*.13);
+        bctx.lineTo(cell*.14, off*cell);
+        bctx.lineTo(-cell*.14, off*cell + cell*.13);
+        bctx.stroke();
+      }
+    } else {
+      for(const off of [-.22,0,.22]){ // shut bars
+        bctx.beginPath();
+        bctx.moveTo(off*cell, -cell*.42);
+        bctx.lineTo(off*cell, cell*.42);
+        bctx.stroke();
+      }
+    }
+    bctx.restore();
   }
   bctx.shadowBlur = 0;
 
@@ -937,6 +1009,11 @@ function drawMinimap(){
     mctx.moveTo(cx,cy-r);mctx.lineTo(cx+r*.7,cy);mctx.lineTo(cx,cy+r);mctx.lineTo(cx-r*.7,cy);
     mctx.closePath();mctx.fill();
   }
+  for(const g of tideGates){
+    const dir = DIRS[g.dir];
+    mctx.fillStyle = g.phase === tidePhase() ? "#39d6c0" : "#ff965a";
+    mctx.fillRect((g.x+.5+dir.dx*.5)*cw-2.5,(g.y+.5+dir.dy*.5)*ch-2.5,5,5);
+  }
   for(const s of sentries){ // sentries are always charted — fair warning
     mctx.fillStyle = "#ff6b9d";
     mctx.shadowColor = "#ff6b9d"; mctx.shadowBlur = 7;
@@ -963,6 +1040,12 @@ function tick(now){
     }
   }
   updateSentries(now);
+  if(tideStart && mode === "playing"){
+    const left = TIDE_MS - ((now-tideStart) % TIDE_MS);
+    const label = (tidePhase(now)===0 ? "◆ gates open" : "◇ gates open") +
+      " · tide turns in " + (left/1000).toFixed(0) + "s";
+    if(label !== tick._tide){ tick._tide = label; $("tideLabel").textContent = label; }
+  }
   drawBoard(now);
   drawMinimap();
   if(mode === "playing" && timerStarted) updateHud();
