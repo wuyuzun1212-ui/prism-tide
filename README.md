@@ -1,0 +1,60 @@
+# Prism Tide
+
+A single-file maze game. Gather the three tide-shards hidden in a procedurally
+generated maze, then escape through the portal in the far corner — against the
+clock, and against your own best run.
+
+## How to play
+
+1. Open `game/index.html` in any modern desktop or mobile browser. No server,
+   no build step, no internet connection needed.
+2. Press **Start** (or Enter). The clock starts on your first step.
+3. Collect all **three ◆ tide-shards**. The portal stays sealed until you have
+   every one of them.
+4. Reach the **glowing portal** in the far corner to finish the run.
+
+Your exploration chart (top right) fills in as you move, and the maze around
+you lights up where you have been. At the end of a run you get your time, your
+step count, the length of the optimal route through that maze, and a rank from
+S to D based on how close your route was to optimal.
+
+## Controls
+
+| Input | Action |
+| --- | --- |
+| Arrow keys / `W` `A` `S` `D` | Move |
+| Mouse click on a charted cell | Walk there along explored ground |
+| Swipe / on-screen pad | Move (touch devices) |
+| `P` or `Esc` | Pause / resume |
+| `R` | Restart the same maze |
+| `N` | Generate a new maze |
+
+## Difficulties
+
+- **Drift** — 15 × 11, a gentle warm-up.
+- **Surge** — 21 × 15, the standard run.
+- **Abyss** — 27 × 19, for people who enjoy being lost.
+
+Best times per difficulty are kept in your browser's local storage.
+
+## How it works
+
+- Every maze is generated from a seed with a recursive-backtracker algorithm,
+  then lightly "braided" (a few extra walls removed) so routes involve real
+  choices instead of one forced path. The seed is shown in the header.
+- Shards are placed with a max-min spread so they pull you across the whole
+  maze rather than clustering in one corner.
+- The optimal route is computed exactly with breadth-first search over every
+  shard order, which is what your rank is measured against.
+- Art is drawn on `<canvas>` and sound is generated with WebAudio — there are
+  no image or audio assets, and the game makes no network requests.
+
+## Screenshots
+
+| Start of a run | Exploring — chart filling in | Deep in the maze |
+| --- | --- | --- |
+| ![Start of a run](screenshots/01-start.jpg) | ![Exploring](screenshots/02-exploring.jpg) | ![Deep in the maze](screenshots/03-exploring-late.jpg) |
+
+## License
+
+MIT — see [LICENSE](LICENSE).
