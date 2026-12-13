@@ -1,0 +1,820 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prism Tide — a maze game</title>
+<style>
+  :root{
+    --bg:#07131f; --bg2:#0b2233; --panel:rgba(13,38,56,.82); --panel2:rgba(16,48,70,.72);
+    --ink:#eaf6ff; --muted:#9fc3d8; --line:rgba(140,210,240,.22);
+    --accent:#39d6c0; --accent2:#ffb454; --pink:#ff6b9d; --violet:#9b8cff;
+    --radius:18px; --shadow:0 24px 60px rgba(0,0,0,.45);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    min-height:100vh; color:var(--ink);
+    font-family:ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    background:
+      radial-gradient(900px 520px at 12% -10%, rgba(57,214,192,.20), transparent 60%),
+      radial-gradient(820px 520px at 105% 8%, rgba(155,140,255,.18), transparent 60%),
+      radial-gradient(700px 700px at 50% 115%, rgba(255,107,157,.10), transparent 60%),
+      linear-gradient(160deg,var(--bg),var(--bg2) 55%,#081a29);
+    padding:22px 16px 34px;
+  }
+  .shell{max-width:1120px;margin:0 auto}
+  header{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:16px}
+  .brand{display:flex;align-items:center;gap:14px}
+  .logo{width:52px;height:52px;flex:0 0 auto;filter:drop-shadow(0 8px 18px rgba(57,214,192,.35))}
+  h1{margin:0;font-size:clamp(28px,4.4vw,42px);letter-spacing:.14em;line-height:1}
+  h1 .tide{background:linear-gradient(92deg,var(--accent),#6fd3ff 55%,var(--violet));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .tagline{margin:6px 0 0;color:var(--muted);font-size:14.5px}
+  .seedbox{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
+  .seedbox code{background:rgba(0,0,0,.28);border:1px solid var(--line);border-radius:9px;padding:5px 9px;color:var(--ink);letter-spacing:.12em}
+  .layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
+  @media (max-width:880px){.layout{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);backdrop-filter:blur(8px)}
+  .board-card{padding:14px}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px}
+  .stat{background:rgba(0,0,0,.24);border:1px solid var(--line);border-radius:13px;padding:8px 12px;text-align:center}
+  .stat .label{display:block;font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+  .stat .value{display:block;font-size:21px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:1px}
+  .stat .value.shards{color:var(--accent2)}
+  .stage{position:relative;border-radius:14px;overflow:hidden;background:radial-gradient(120% 120% at 50% 0%,#0e2c42,#081826 70%);border:1px solid rgba(140,210,240,.16)}
+  canvas#board{display:block;width:100%;touch-action:none;cursor:pointer}
+  .overlay{
+    position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;
+    text-align:center;padding:24px;background:rgba(5,17,28,.58);backdrop-filter:blur(3px);
+    opacity:1;transition:opacity .25s ease;
+  }
+  .overlay.hidden{opacity:0;pointer-events:none}
+  .overlay h2{margin:0;font-size:clamp(24px,4vw,36px);letter-spacing:.06em}
+  .overlay p{margin:0;color:var(--muted);max-width:460px;line-height:1.55;font-size:15px}
+  .overlay .big-stats{display:flex;gap:22px;flex-wrap:wrap;justify-content:center}
+  .overlay .big-stats div{text-align:center}
+  .overlay .big-stats b{display:block;font-size:28px;font-variant-numeric:tabular-nums}
+  .overlay .big-stats span{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+  .rank{font-size:52px;font-weight:800;line-height:1;background:linear-gradient(180deg,#ffe9a8,var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .toast{
+    position:absolute;left:50%;bottom:14px;transform:translate(-50%,16px);opacity:0;pointer-events:none;
+    background:rgba(4,16,26,.88);border:1px solid var(--line);color:var(--ink);
+    padding:8px 16px;border-radius:999px;font-size:13.5px;transition:all .25s ease;white-space:nowrap;max-width:94%;
+    overflow:hidden;text-overflow:ellipsis;
+  }
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+  .side{padding:16px;display:flex;flex-direction:column;gap:16px}
+  .side h3{margin:0 0 8px;font-size:11.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
+  canvas#minimap{display:block;width:100%;border-radius:11px;background:rgba(0,0,0,.30);border:1px solid var(--line)}
+  .objective{margin:0;font-size:14.5px;line-height:1.6;color:var(--ink)}
+  .objective b{color:var(--accent2)}
+  .objective .portal{color:var(--accent);font-weight:700}
+  .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:rgba(0,0,0,.26);border:1px solid var(--line);border-radius:12px;padding:5px}
+  .seg button{border:0;background:transparent;color:var(--muted);padding:8px 2px;border-radius:8px;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer}
+  .seg button.active{background:linear-gradient(135deg,rgba(57,214,192,.9),rgba(111,211,255,.9));color:#04222b}
+  .btnrow{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  button.btn{
+    font:inherit;font-weight:700;font-size:14.5px;cursor:pointer;border-radius:12px;padding:11px 10px;
+    border:1px solid var(--line);background:var(--panel2);color:var(--ink);transition:transform .08s ease,background .15s ease;
+  }
+  button.btn:hover{background:rgba(28,72,102,.85)}
+  button.btn:active{transform:translateY(1px)}
+  button.btn.primary{background:linear-gradient(135deg,var(--accent),#6fd3ff);color:#04222b;border:0;padding:13px 26px;font-size:16px;border-radius:999px;box-shadow:0 10px 26px rgba(57,214,192,.35)}
+  button.btn.primary:hover{filter:brightness(1.06)}
+  .keys{margin:0;padding:0;list-style:none;color:var(--muted);font-size:13.5px;line-height:2}
+  kbd{background:rgba(0,0,0,.35);border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:1px 7px;font-family:inherit;font-size:12px;color:var(--ink)}
+  .best{color:var(--muted);font-size:13.5px;margin:0}
+  .best b{color:var(--ink);font-variant-numeric:tabular-nums}
+  .dpad{display:none;margin:14px auto 2px;width:168px;grid-template-columns:repeat(3,52px);grid-template-rows:repeat(3,52px);gap:6px;justify-content:center}
+  .dpad button{font-size:19px;border-radius:14px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);cursor:pointer}
+  .dpad button:active{background:rgba(57,214,192,.35)}
+  .dpad .up{grid-area:1/2}.dpad .left{grid-area:2/1}.dpad .right{grid-area:2/3}.dpad .down{grid-area:3/2}
+  @media (hover:none),(max-width:880px){.dpad{display:grid}}
+  footer{margin-top:16px;color:var(--muted);font-size:12.5px;text-align:center}
+</style>
+</head>
+<body>
+<div class="shell">
+  <header>
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
+        <defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#39d6c0"/><stop offset=".55" stop-color="#6fd3ff"/><stop offset="1" stop-color="#9b8cff"/>
+        </linearGradient></defs>
+        <path d="M32 4 L56 26 L44 58 L20 58 L8 26 Z" fill="none" stroke="url(#lg)" stroke-width="4" stroke-linejoin="round"/>
+        <path d="M8 26 H56 M32 4 L26 26 L32 58 M32 4 L40 26 L32 58" fill="none" stroke="url(#lg)" stroke-width="2.4" opacity=".75"/>
+      </svg>
+      <div>
+        <h1>PRISM <span class="tide">TIDE</span></h1>
+        <p class="tagline">Gather the three tide-shards. Open the portal. Beat your best run.</p>
+      </div>
+    </div>
+    <div class="seedbox">Maze seed <code id="seedLabel">—</code></div>
+  </header>
+
+  <div class="layout">
+    <section class="card board-card" aria-label="Game board">
+      <div class="stats">
+        <div class="stat"><span class="label">Time</span><span class="value" id="statTime">0:00.0</span></div>
+        <div class="stat"><span class="label">Steps</span><span class="value" id="statSteps">0</span></div>
+        <div class="stat"><span class="label">Shards</span><span class="value shards" id="statShards">◆ 0 / 3</span></div>
+        <div class="stat"><span class="label">Best</span><span class="value" id="statBest">—</span></div>
+      </div>
+      <div class="stage">
+        <canvas id="board" aria-label="Maze. Use arrow keys, WASD, mouse clicks, swipes or the on-screen pad to move."></canvas>
+        <div class="overlay" id="overlay"></div>
+        <div class="toast" id="toast" role="status"></div>
+      </div>
+      <div class="dpad" aria-label="Touch controls">
+        <button class="up" data-dir="0" aria-label="Move up">▲</button>
+        <button class="left" data-dir="3" aria-label="Move left">◀</button>
+        <button class="right" data-dir="1" aria-label="Move right">▶</button>
+        <button class="down" data-dir="2" aria-label="Move down">▼</button>
+      </div>
+    </section>
+
+    <aside class="card side">
+      <div>
+        <h3>Chart — fills as you explore</h3>
+        <canvas id="minimap" width="536" height="400" aria-label="Exploration map"></canvas>
+      </div>
+      <div>
+        <h3>Objective</h3>
+        <p class="objective">Collect all <b>three ◆ tide-shards</b> hidden in the maze, then reach the
+        <span class="portal">glowing portal</span> in the far corner. The portal stays sealed until every shard is yours.</p>
+      </div>
+      <div>
+        <h3>Difficulty</h3>
+        <div class="seg" id="difficulty" role="group" aria-label="Difficulty">
+          <button data-diff="drift">Drift</button>
+          <button data-diff="surge" class="active">Surge</button>
+          <button data-diff="abyss">Abyss</button>
+        </div>
+      </div>
+      <div class="btnrow">
+        <button class="btn" id="btnNew">↻ New maze</button>
+        <button class="btn" id="btnRestart">⟲ Restart</button>
+        <button class="btn" id="btnPause">⏸ Pause</button>
+        <button class="btn" id="btnSound">🔊 Sound on</button>
+      </div>
+      <div>
+        <h3>Controls</h3>
+        <ul class="keys">
+          <li><kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> — move</li>
+          <li>Click a charted cell — walk there</li>
+          <li>Swipe or tap the pad — move (touch)</li>
+          <li><kbd>P</kbd> pause · <kbd>R</kbd> restart · <kbd>N</kbd> new maze</li>
+        </ul>
+      </div>
+      <p class="best" id="bestLine"></p>
+    </aside>
+  </div>
+  <footer>Prism Tide runs entirely offline in this single file — no downloads, no tracking. Every maze is generated fresh from its seed.</footer>
+</div>
+
+<script>
+"use strict";
+/* ============================================================
+   Prism Tide — an original single-file maze game.
+   Procedural maze (recursive backtracker + light braiding),
+   shard collection, exploration chart, timer, step counter,
+   optimal-route scoring. No network requests, no assets.
+   ============================================================ */
+
+// ---------- constants ----------
+const DIRS = [ // 0=N 1=E 2=S 3=W
+  {dx:0, dy:-1, wall:"n", opp:"s"},
+  {dx:1, dy:0,  wall:"e", opp:"w"},
+  {dx:0, dy:1,  wall:"s", opp:"n"},
+  {dx:-1,dy:0,  wall:"w", opp:"e"},
+];
+const DIFFS = {
+  drift:{label:"Drift", cols:15, rows:11},
+  surge:{label:"Surge", cols:21, rows:15},
+  abyss:{label:"Abyss", cols:27, rows:19},
+};
+const SHARD_COUNT = 3;
+
+// ---------- dom ----------
+const $ = id => document.getElementById(id);
+const board = $("board"), bctx = board.getContext("2d");
+const minimap = $("minimap"), mctx = minimap.getContext("2d");
+const overlay = $("overlay"), toastEl = $("toast");
+
+// ---------- seeded rng ----------
+function mulberry32(seed){
+  let a = seed >>> 0;
+  return function(){
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ---------- state ----------
+let difficulty = "surge";
+let seed = 0, rng = null;
+let cols = 0, rows = 0, cells = [];
+let player = {x:0,y:0}, startCell = {x:0,y:0}, exitCell = {x:0,y:0};
+let shards = [];               // [{x,y,taken}]
+let explored = new Set(), visited = new Set();
+let mode = "ready";            // ready | playing | paused | won
+let steps = 0, optimalSteps = 0;
+let timerStarted = false, elapsedBase = 0, timerStamp = 0, finalTime = 0;
+let anim = null;               // {fx,fy,tx,ty,t0,dur}
+let queuedDir = -1, autoPath = [];
+let arrivalPending = false;
+let soundOn = true, audioCtx = null;
+let toastTimer = 0;
+
+const key = (x,y) => x + "," + y;
+const cellAt = (x,y) => cells[y*cols + x];
+const inBounds = (x,y) => x>=0 && y>=0 && x<cols && y<rows;
+
+// ---------- maze generation ----------
+function generateMaze(){
+  const d = DIFFS[difficulty];
+  cols = d.cols; rows = d.rows;
+  rng = mulberry32(seed);
+  cells = [];
+  for(let y=0;y<rows;y++) for(let x=0;x<cols;x++)
+    cells.push({x,y,n:true,e:true,s:true,w:true,seen:false});
+
+  // recursive backtracker (iterative)
+  const stack = [cellAt(0,0)];
+  stack[0].seen = true;
+  while(stack.length){
+    const cur = stack[stack.length-1];
+    const options = [];
+    for(const dir of DIRS){
+      const nx = cur.x+dir.dx, ny = cur.y+dir.dy;
+      if(inBounds(nx,ny) && !cellAt(nx,ny).seen) options.push({dir,nx,ny});
+    }
+    if(!options.length){ stack.pop(); continue; }
+    const pick = options[Math.floor(rng()*options.length)];
+    cur[pick.dir.wall] = false;
+    const next = cellAt(pick.nx,pick.ny);
+    next[pick.dir.opp] = false;
+    next.seen = true;
+    stack.push(next);
+  }
+  // braid: knock out a few extra walls so routes have choices, not one forced path
+  const braidCount = Math.floor(cols*rows*0.045);
+  for(let i=0;i<braidCount;i++){
+    const c = cells[Math.floor(rng()*cells.length)];
+    const dir = DIRS[Math.floor(rng()*4)];
+    const nx = c.x+dir.dx, ny = c.y+dir.dy;
+    if(inBounds(nx,ny) && c[dir.wall]){
+      c[dir.wall] = false;
+      cellAt(nx,ny)[dir.opp] = false;
+    }
+  }
+
+  startCell = {x:0,y:0};
+  exitCell = {x:cols-1, y:rows-1};
+  placeShards();
+  optimalSteps = computeOptimal();
+}
+
+function bfsDistances(sx,sy,passable){
+  const dist = new Map([[key(sx,sy),0]]);
+  const queue = [{x:sx,y:sy}];
+  while(queue.length){
+    const cur = queue.shift();
+    const d0 = dist.get(key(cur.x,cur.y));
+    const c = cellAt(cur.x,cur.y);
+    for(const dir of DIRS){
+      if(c[dir.wall]) continue;
+      const nx = cur.x+dir.dx, ny = cur.y+dir.dy;
+      if(!inBounds(nx,ny) || dist.has(key(nx,ny))) continue;
+      if(passable && !passable(nx,ny)) continue;
+      dist.set(key(nx,ny), d0+1);
+      queue.push({x:nx,y:ny});
+    }
+  }
+  return dist;
+}
+
+function bfsPath(sx,sy,tx,ty,passable){
+  if(sx===tx && sy===ty) return [];
+  const prev = new Map([[key(sx,sy),null]]);
+  const queue = [{x:sx,y:sy}];
+  while(queue.length){
+    const cur = queue.shift();
+    const c = cellAt(cur.x,cur.y);
+    for(let i=0;i<4;i++){
+      const dir = DIRS[i];
+      if(c[dir.wall]) continue;
+      const nx = cur.x+dir.dx, ny = cur.y+dir.dy;
+      if(!inBounds(nx,ny) || prev.has(key(nx,ny))) continue;
+      if(passable && !passable(nx,ny)) continue;
+      prev.set(key(nx,ny),{x:cur.x,y:cur.y,dir:i});
+      if(nx===tx && ny===ty){
+        const path = [];
+        let node = {x:tx,y:ty};
+        while(prev.get(key(node.x,node.y))){
+          const p = prev.get(key(node.x,node.y));
+          path.unshift(p.dir);
+          node = p;
+        }
+        return path;
+      }
+      queue.push({x:nx,y:ny});
+    }
+  }
+  return null;
+}
+
+function placeShards(){
+  const fromStart = bfsDistances(startCell.x,startCell.y);
+  const maxDist = Math.max(...fromStart.values());
+  // candidates: reasonably far from start, not on start/exit
+  let candidates = cells.filter(c =>
+    !(c.x===startCell.x && c.y===startCell.y) &&
+    !(c.x===exitCell.x && c.y===exitCell.y) &&
+    fromStart.get(key(c.x,c.y)) >= maxDist*0.35);
+  shards = [];
+  // greedy max-min spread so shards pull the player across the whole maze
+  while(shards.length < SHARD_COUNT && candidates.length){
+    let best = null, bestScore = -1;
+    for(const c of candidates){
+      let score = fromStart.get(key(c.x,c.y)) + rng()*6;
+      for(const s of shards)
+        score = Math.min(score, Math.abs(c.x-s.x)+Math.abs(c.y-s.y) + rng()*4);
+      if(score > bestScore){ bestScore = score; best = c; }
+    }
+    shards.push({x:best.x,y:best.y,taken:false});
+    candidates = candidates.filter(c => c !== best);
+  }
+}
+
+function computeOptimal(){
+  const points = [startCell, ...shards, exitCell];
+  const distMaps = points.map(p => bfsDistances(p.x,p.y));
+  const d = (i,j) => distMaps[i].get(key(points[j].x,points[j].y));
+  // try every shard order (3! = 6)
+  const orders = [[1,2,3],[1,3,2],[2,1,3],[2,3,1],[3,1,2],[3,2,1]];
+  let best = Infinity;
+  for(const o of orders){
+    const total = d(0,o[0]) + d(o[0],o[1]) + d(o[1],o[2]) + d(o[2],4);
+    if(total < best) best = total;
+  }
+  return best;
+}
+
+// ---------- run lifecycle ----------
+function newMaze(newSeed){
+  seed = (newSeed !== undefined) ? newSeed : (Math.random()*0xFFFFFFFF)>>>0;
+  generateMaze();
+  resetRun();
+  $("seedLabel").textContent = seed.toString(36).toUpperCase().padStart(6,"0");
+  board.style.aspectRatio = cols + " / " + rows;
+  resizeBoard();
+  showStartOverlay();
+  updateHud(true);
+}
+
+function resetRun(){
+  player = {...startCell};
+  shards.forEach(s => s.taken = false);
+  explored = new Set(); visited = new Set();
+  steps = 0; mode = "ready";
+  timerStarted = false; elapsedBase = 0; finalTime = 0;
+  anim = null; queuedDir = -1; autoPath = []; arrivalPending = false;
+  reveal(player.x,player.y);
+  visited.add(key(player.x,player.y));
+  $("btnPause").textContent = "⏸ Pause";
+}
+
+function reveal(cx,cy){
+  for(let dy=-2;dy<=2;dy++) for(let dx=-2;dx<=2;dx++){
+    const x = cx+dx, y = cy+dy;
+    if(inBounds(x,y) && Math.abs(dx)+Math.abs(dy) <= 3) explored.add(key(x,y));
+  }
+}
+
+function startRun(){
+  if(mode !== "ready") return;
+  mode = "playing";
+  hideOverlay();
+  toast("Find the three ◆ shards");
+}
+
+function elapsedMs(){
+  if(mode === "won") return finalTime;
+  if(!timerStarted) return 0;
+  return elapsedBase + (mode === "playing" ? performance.now()-timerStamp : 0);
+}
+
+function fmtTime(ms){
+  const totalSec = ms/1000;
+  const m = Math.floor(totalSec/60);
+  const s = totalSec - m*60;
+  return m + ":" + s.toFixed(1).padStart(4,"0");
+}
+
+// ---------- movement ----------
+function tryMove(dirIdx){
+  if(mode === "ready") startRun();
+  if(mode !== "playing") return false;
+  if(anim){ queuedDir = dirIdx; return false; }
+  const dir = DIRS[dirIdx];
+  const cur = cellAt(player.x,player.y);
+  if(cur[dir.wall]){ bump(); return false; }
+  const nx = player.x+dir.dx, ny = player.y+dir.dy;
+  if(!inBounds(nx,ny)){ bump(); return false; }
+
+  if(!timerStarted){ timerStarted = true; timerStamp = performance.now(); }
+  anim = {fx:player.x, fy:player.y, tx:nx, ty:ny, t0:performance.now(), dur:115};
+  player = {x:nx,y:ny};
+  steps++;
+  visited.add(key(nx,ny));
+  reveal(nx,ny);
+  arrivalPending = true;
+  tone(320 + (steps%5)*24, .05, "sine", .035);
+  updateHud();
+  return true;
+}
+
+function onArrive(){
+  arrivalPending = false;
+  const shard = shards.find(s => !s.taken && s.x===player.x && s.y===player.y);
+  if(shard){
+    shard.taken = true;
+    const got = shards.filter(s=>s.taken).length;
+    tone(660,.12,"triangle",.07); setTimeout(()=>tone(990,.16,"triangle",.07),90);
+    toast(got < SHARD_COUNT ? `Shard ${got} of ${SHARD_COUNT} — ${SHARD_COUNT-got} to go` : "All shards gathered — the portal is open!");
+    updateHud();
+  }
+  if(player.x===exitCell.x && player.y===exitCell.y){
+    if(shards.every(s=>s.taken)) winRun();
+    else { tone(180,.18,"sawtooth",.04); toast("The portal is sealed — collect every ◆ shard first"); }
+  }
+}
+
+function winRun(){
+  mode = "won";
+  finalTime = elapsedMs();
+  autoPath = []; queuedDir = -1;
+  [523,659,784,1047].forEach((f,i)=>setTimeout(()=>tone(f,.22,"triangle",.08),i*110));
+  const best = saveBest(finalTime);
+  const ratio = steps/Math.max(1,optimalSteps);
+  const rank = ratio<=1.12 ? "S" : ratio<=1.35 ? "A" : ratio<=1.7 ? "B" : ratio<=2.2 ? "C" : "D";
+  overlay.innerHTML = `
+    <div class="rank">${rank}</div>
+    <h2>Portal reached</h2>
+    <div class="big-stats">
+      <div><b>${fmtTime(finalTime)}</b><span>Time</span></div>
+      <div><b>${steps}</b><span>Steps</span></div>
+      <div><b>${optimalSteps}</b><span>Optimal route</span></div>
+    </div>
+    <p>${best ? "New best time on " + DIFFS[difficulty].label + "." : "Best on " + DIFFS[difficulty].label + ": " + fmtTime(loadBest()) + "."}
+       ${rank==="S" ? "Nearly a perfect line through the tide." : "A cleaner route is hiding in there."}</p>
+    <button class="btn primary" id="ovNew">↻ New maze</button>`;
+  overlay.classList.remove("hidden");
+  $("ovNew").addEventListener("click", ()=>newMaze());
+  $("ovNew").focus();
+  updateHud(true);
+}
+
+function togglePause(){
+  if(mode === "playing"){
+    elapsedBase = elapsedMs();
+    mode = "paused"; autoPath = [];
+    $("btnPause").textContent = "▶ Resume";
+    overlay.innerHTML = `<h2>Paused</h2><p>The tide waits for no one — except now.</p>
+      <button class="btn primary" id="ovResume">▶ Resume</button>`;
+    overlay.classList.remove("hidden");
+    $("ovResume").addEventListener("click", togglePause);
+  } else if(mode === "paused"){
+    mode = "playing";
+    timerStamp = performance.now();
+    $("btnPause").textContent = "⏸ Pause";
+    hideOverlay();
+  }
+}
+
+function bump(){ tone(140,.06,"square",.025); }
+
+// ---------- overlays / toast ----------
+function showStartOverlay(){
+  overlay.innerHTML = `
+    <h2>${DIFFS[difficulty].label} tide</h2>
+    <p>Collect the three <b style="color:var(--accent2)">◆ tide-shards</b>, then escape through the
+       <b style="color:var(--accent)">portal</b>. Your chart fills in as you explore —
+       the clock starts on your first step.</p>
+    <button class="btn primary" id="ovStart">▶ Start</button>
+    <p style="font-size:13px">Arrow keys / WASD · click a charted cell · swipe</p>`;
+  overlay.classList.remove("hidden");
+  $("ovStart").addEventListener("click", startRun);
+}
+function hideOverlay(){ overlay.classList.add("hidden"); }
+function toast(msg){
+  toastEl.textContent = msg;
+  toastEl.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>toastEl.classList.remove("show"), 2400);
+}
+
+// ---------- best times ----------
+function loadBest(){
+  try{ const v = localStorage.getItem("prism-tide-best-"+difficulty); return v ? +v : null; }
+  catch(e){ return null; }
+}
+function saveBest(ms){
+  const prev = loadBest();
+  if(prev === null || ms < prev){
+    try{ localStorage.setItem("prism-tide-best-"+difficulty, String(Math.round(ms))); }catch(e){}
+    return true;
+  }
+  return false;
+}
+
+// ---------- sound (generated, no assets) ----------
+function tone(freq,dur,type,gain){
+  if(!soundOn) return;
+  try{
+    if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+    if(audioCtx.state === "suspended") audioCtx.resume();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(gain, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(.0001, audioCtx.currentTime+dur);
+    o.connect(g).connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime+dur);
+  }catch(e){/* audio is optional */}
+}
+
+// ---------- hud ----------
+let lastHudTime = "";
+function updateHud(force){
+  const t = fmtTime(elapsedMs());
+  if(force || t !== lastHudTime){ $("statTime").textContent = t; lastHudTime = t; }
+  $("statSteps").textContent = steps;
+  $("statShards").textContent = "◆ " + shards.filter(s=>s.taken).length + " / " + SHARD_COUNT;
+  const best = loadBest();
+  $("statBest").textContent = best ? fmtTime(best) : "—";
+  $("bestLine").innerHTML = best
+    ? "Best " + DIFFS[difficulty].label + " run: <b>" + fmtTime(best) + "</b> · optimal route this maze: <b>" + optimalSteps + " steps</b>"
+    : "No finished " + DIFFS[difficulty].label + " run yet · optimal route this maze: <b>" + optimalSteps + " steps</b>";
+}
+
+// ---------- rendering ----------
+function resizeBoard(){
+  const w = board.clientWidth || 720;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  board.width = Math.round(w*dpr);
+  board.height = Math.round(w*(rows/cols)*dpr);
+}
+window.addEventListener("resize", resizeBoard);
+
+function drawBoard(now){
+  const W = board.width, H = board.height;
+  const cw = W/cols, ch = H/rows;
+  bctx.clearRect(0,0,W,H);
+
+  // floor: explored cells glow, the rest stays in deep water
+  for(const c of cells){
+    const seen = explored.has(key(c.x,c.y));
+    const walked = visited.has(key(c.x,c.y));
+    if(walked) bctx.fillStyle = "rgba(57,214,192,.16)";
+    else if(seen) bctx.fillStyle = "rgba(111,211,255,.07)";
+    else bctx.fillStyle = "rgba(6,22,36,.55)";
+    bctx.fillRect(c.x*cw, c.y*ch, cw+1, ch+1);
+  }
+
+  // exit portal (always marked — it is the goal)
+  drawPortal((exitCell.x+.5)*cw,(exitCell.y+.5)*ch,Math.min(cw,ch),now);
+
+  // shards
+  for(const s of shards){
+    if(s.taken) continue;
+    const bob = Math.sin(now/380 + s.x*1.7 + s.y)*ch*.06;
+    drawShard((s.x+.5)*cw,(s.y+.5)*ch+bob,Math.min(cw,ch)*.30,now);
+  }
+
+  // walls
+  bctx.lineCap = "round";
+  for(const c of cells){
+    const seen = explored.has(key(c.x,c.y));
+    bctx.strokeStyle = seen ? "rgba(150,225,250,.95)" : "rgba(90,140,175,.38)";
+    bctx.lineWidth = Math.max(2, Math.min(cw,ch)*.13);
+    bctx.shadowColor = seen ? "rgba(57,214,192,.55)" : "transparent";
+    bctx.shadowBlur = seen ? Math.min(cw,ch)*.35 : 0;
+    const x0=c.x*cw, y0=c.y*ch, x1=x0+cw, y1=y0+ch;
+    bctx.beginPath();
+    if(c.n){ bctx.moveTo(x0,y0); bctx.lineTo(x1,y0); }
+    if(c.w){ bctx.moveTo(x0,y0); bctx.lineTo(x0,y1); }
+    if(c.x===cols-1 && c.e){ bctx.moveTo(x1,y0); bctx.lineTo(x1,y1); }
+    if(c.y===rows-1 && c.s){ bctx.moveTo(x0,y1); bctx.lineTo(x1,y1); }
+    bctx.stroke();
+  }
+  bctx.shadowBlur = 0;
+
+  // start marker
+  bctx.fillStyle = "rgba(234,246,255,.5)";
+  bctx.beginPath();
+  bctx.arc((startCell.x+.5)*cw,(startCell.y+.5)*ch,Math.min(cw,ch)*.10,0,Math.PI*2);
+  bctx.fill();
+
+  // player (interpolated while animating)
+  let px = player.x, py = player.y;
+  if(anim){
+    const t = Math.min(1,(now-anim.t0)/anim.dur);
+    const e = 1-Math.pow(1-t,3);
+    px = anim.fx + (anim.tx-anim.fx)*e;
+    py = anim.fy + (anim.ty-anim.fy)*e;
+  }
+  const cxp=(px+.5)*cw, cyp=(py+.5)*ch, r=Math.min(cw,ch)*.30;
+  const grad = bctx.createRadialGradient(cxp-r*.4,cyp-r*.4,r*.15,cxp,cyp,r);
+  grad.addColorStop(0,"#ffffff"); grad.addColorStop(.45,"#8ff5e2"); grad.addColorStop(1,"#12a58c");
+  bctx.shadowColor = "rgba(57,214,192,.9)"; bctx.shadowBlur = r*1.1;
+  bctx.fillStyle = grad;
+  bctx.beginPath(); bctx.arc(cxp,cyp,r,0,Math.PI*2); bctx.fill();
+  bctx.shadowBlur = 0;
+  bctx.fillStyle = "rgba(4,34,43,.85)";
+  bctx.beginPath(); bctx.arc(cxp,cyp,r*.34,0,Math.PI*2); bctx.fill();
+}
+
+function drawPortal(cx,cy,cell,now){
+  const open = shards.every(s=>s.taken);
+  const pulse = 1 + Math.sin(now/300)*.08;
+  const r = cell*.36*pulse;
+  bctx.save();
+  bctx.translate(cx,cy);
+  bctx.shadowColor = open ? "rgba(57,214,192,.95)" : "rgba(255,107,157,.7)";
+  bctx.shadowBlur = cell*.5;
+  for(let i=0;i<3;i++){
+    bctx.strokeStyle = open
+      ? ["rgba(57,214,192,.95)","rgba(111,211,255,.8)","rgba(155,140,255,.8)"][i]
+      : ["rgba(255,107,157,.85)","rgba(255,180,84,.7)","rgba(155,140,255,.6)"][i];
+    bctx.lineWidth = Math.max(2,cell*.075);
+    bctx.beginPath();
+    const start = now/(520+i*180) + i*2.1;
+    bctx.arc(0,0,r*(1-i*.24),start,start+Math.PI*1.45);
+    bctx.stroke();
+  }
+  bctx.shadowBlur = 0;
+  bctx.fillStyle = open ? "rgba(200,255,244,.95)" : "rgba(255,214,230,.75)";
+  bctx.beginPath(); bctx.arc(0,0,cell*.09,0,Math.PI*2); bctx.fill();
+  bctx.restore();
+}
+
+function drawShard(cx,cy,r,now){
+  bctx.save();
+  bctx.translate(cx,cy);
+  bctx.rotate(Math.sin(now/600+cx)*.18);
+  bctx.shadowColor = "rgba(255,180,84,.95)";
+  bctx.shadowBlur = r*.9;
+  const g = bctx.createLinearGradient(0,-r,0,r);
+  g.addColorStop(0,"#ffe9a8"); g.addColorStop(.55,"#ffb454"); g.addColorStop(1,"#ff7a59");
+  bctx.fillStyle = g;
+  bctx.beginPath();
+  bctx.moveTo(0,-r); bctx.lineTo(r*.68,0); bctx.lineTo(0,r); bctx.lineTo(-r*.68,0);
+  bctx.closePath(); bctx.fill();
+  bctx.shadowBlur = 0;
+  bctx.strokeStyle = "rgba(255,255,255,.65)"; bctx.lineWidth = Math.max(1,r*.09);
+  bctx.beginPath(); bctx.moveTo(-r*.68,0); bctx.lineTo(r*.68,0); bctx.moveTo(0,-r); bctx.lineTo(0,r); bctx.stroke();
+  bctx.restore();
+}
+
+function drawMinimap(){
+  const W = minimap.width, H = minimap.height;
+  const cw = W/cols, ch = H/rows;
+  mctx.clearRect(0,0,W,H);
+  mctx.fillStyle = "rgba(4,16,26,.9)";
+  mctx.fillRect(0,0,W,H);
+  for(const c of cells){
+    if(!explored.has(key(c.x,c.y))) continue;
+    mctx.fillStyle = visited.has(key(c.x,c.y)) ? "rgba(57,214,192,.45)" : "rgba(111,211,255,.20)";
+    mctx.fillRect(c.x*cw,c.y*ch,cw+1,ch+1);
+    mctx.strokeStyle = "rgba(170,230,255,.75)";
+    mctx.lineWidth = 2;
+    const x0=c.x*cw,y0=c.y*ch,x1=x0+cw,y1=y0+ch;
+    mctx.beginPath();
+    if(c.n){mctx.moveTo(x0,y0);mctx.lineTo(x1,y0);}
+    if(c.w){mctx.moveTo(x0,y0);mctx.lineTo(x0,y1);}
+    if(c.x===cols-1&&c.e){mctx.moveTo(x1,y0);mctx.lineTo(x1,y1);}
+    if(c.y===rows-1&&c.s){mctx.moveTo(x0,y1);mctx.lineTo(x1,y1);}
+    mctx.stroke();
+  }
+  // portal marker is always charted
+  mctx.fillStyle = shards.every(s=>s.taken) ? "#39d6c0" : "#ff6b9d";
+  mctx.beginPath();
+  mctx.arc((exitCell.x+.5)*cw,(exitCell.y+.5)*ch,Math.min(cw,ch)*.34,0,Math.PI*2);
+  mctx.fill();
+  for(const s of shards){
+    if(s.taken || !explored.has(key(s.x,s.y))) continue;
+    mctx.fillStyle = "#ffb454";
+    const cx=(s.x+.5)*cw, cy=(s.y+.5)*ch, r=Math.min(cw,ch)*.30;
+    mctx.beginPath();
+    mctx.moveTo(cx,cy-r);mctx.lineTo(cx+r*.7,cy);mctx.lineTo(cx,cy+r);mctx.lineTo(cx-r*.7,cy);
+    mctx.closePath();mctx.fill();
+  }
+  mctx.fillStyle = "#ffffff";
+  mctx.shadowColor = "#39d6c0"; mctx.shadowBlur = 8;
+  mctx.beginPath();
+  mctx.arc((player.x+.5)*cw,(player.y+.5)*ch,Math.min(cw,ch)*.30,0,Math.PI*2);
+  mctx.fill();
+  mctx.shadowBlur = 0;
+}
+
+// ---------- main loop ----------
+function tick(now){
+  if(anim && now-anim.t0 >= anim.dur){
+    anim = null;
+    if(arrivalPending) onArrive();
+    if(mode === "playing"){
+      if(queuedDir >= 0){ const d = queuedDir; queuedDir = -1; autoPath = []; tryMove(d); }
+      else if(autoPath.length){ tryMove(autoPath.shift()); }
+    }
+  }
+  drawBoard(now);
+  drawMinimap();
+  if(mode === "playing" && timerStarted) updateHud();
+  requestAnimationFrame(tick);
+}
+
+// ---------- input ----------
+const KEY_DIRS = {ArrowUp:0,KeyW:0,ArrowRight:1,KeyD:1,ArrowDown:2,KeyS:2,ArrowLeft:3,KeyA:3};
+document.addEventListener("keydown", e=>{
+  if(e.code in KEY_DIRS){
+    e.preventDefault();
+    autoPath = [];
+    tryMove(KEY_DIRS[e.code]);
+  }
+  else if(e.code === "KeyP" || e.code === "Escape") togglePause();
+  else if(e.code === "KeyR"){ resetRun(); showStartOverlay(); updateHud(true); }
+  else if(e.code === "KeyN") newMaze();
+  else if((e.code === "Enter" || e.code === "Space") && mode === "ready"){ e.preventDefault(); startRun(); }
+});
+
+board.addEventListener("click", e=>{
+  if(mode === "ready"){ startRun(); return; }
+  if(mode !== "playing") return;
+  const rect = board.getBoundingClientRect();
+  const tx = Math.floor((e.clientX-rect.left)/rect.width*cols);
+  const ty = Math.floor((e.clientY-rect.top)/rect.height*rows);
+  if(!inBounds(tx,ty)) return;
+  const dx = tx-player.x, dy = ty-player.y;
+  if(Math.abs(dx)+Math.abs(dy) === 1){
+    autoPath = [];
+    tryMove(dx===1?1:dx===-1?3:dy===1?2:0);
+    return;
+  }
+  // walk to a charted cell along known ground only
+  if(!explored.has(key(tx,ty))){ toast("That water is uncharted — explore toward it first"); return; }
+  const path = bfsPath(player.x,player.y,tx,ty,(x,y)=>explored.has(key(x,y)));
+  if(path && path.length){
+    autoPath = path.slice();
+    if(!anim) tryMove(autoPath.shift());
+  }
+});
+
+let touchStart = null;
+board.addEventListener("touchstart", e=>{
+  const t = e.changedTouches[0];
+  touchStart = {x:t.clientX,y:t.clientY};
+},{passive:true});
+board.addEventListener("touchend", e=>{
+  if(!touchStart) return;
+  const t = e.changedTouches[0];
+  const dx = t.clientX-touchStart.x, dy = t.clientY-touchStart.y;
+  touchStart = null;
+  if(Math.max(Math.abs(dx),Math.abs(dy)) < 24) return; // a tap: let click handle it
+  autoPath = [];
+  tryMove(Math.abs(dx) > Math.abs(dy) ? (dx>0?1:3) : (dy>0?2:0));
+},{passive:true});
+
+document.querySelectorAll(".dpad button").forEach(btn=>{
+  btn.addEventListener("pointerdown", e=>{
+    e.preventDefault();
+    autoPath = [];
+    tryMove(+btn.dataset.dir);
+  });
+});
+
+// ---------- controls ----------
+$("difficulty").addEventListener("click", e=>{
+  const btn = e.target.closest("button[data-diff]");
+  if(!btn || btn.dataset.diff === difficulty) return;
+  difficulty = btn.dataset.diff;
+  document.querySelectorAll("#difficulty button").forEach(b=>b.classList.toggle("active",b===btn));
+  newMaze();
+});
+$("btnNew").addEventListener("click", ()=>newMaze());
+$("btnRestart").addEventListener("click", ()=>{ resetRun(); showStartOverlay(); updateHud(true); });
+$("btnPause").addEventListener("click", togglePause);
+$("btnSound").addEventListener("click", ()=>{
+  soundOn = !soundOn;
+  $("btnSound").textContent = soundOn ? "🔊 Sound on" : "🔇 Sound off";
+  if(soundOn) tone(660,.1,"triangle",.06);
+});
+
+// ---------- boot ----------
+newMaze();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
